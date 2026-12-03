@@ -1,0 +1,114 @@
+# Advent of Code (Java) — `just` to list recipes
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set dotenv-load   # picks up AOC_SESSION / AOC_YEAR from .env
+
+src    := "src"
+dst    := "dst"
+inputs := "inputs"
+jflags := "-Xlint:all"
+year   := env("AOC_YEAR", `TZ=America/New_York date +%Y`)
+# puzzles unlock at midnight US Eastern, so "today" is computed there
+today  := `TZ=America/New_York date +%-d`
+
+default:
+    @just --list
+
+# create src/dst/inputs, .gitignore, and a Hello world
+init:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p {{src}} {{dst}} {{inputs}}
+    [ -f .gitignore ] || printf '%s\n' '{{dst}}/' '{{inputs}}/' '.env' 'Hello.java' > .gitignore
+    [ -f .env ] || printf '%s\n' 'AOC_SESSION=' > .env
+    [ -f {{src}}/Hello.java ] || cat > {{src}}/Hello.java <<'EOF'
+    public class Hello {
+        public static void main(String[] args) {
+            System.out.println("Hello, Advent of Code!");
+        }
+    }
+    EOF
+    echo "ready — try: just hello"
+
+# compile and run the Hello world
+hello: (_compile "Hello")
+    java -cp {{dst}} Hello
+
+# scaffold DayNN.java plus empty input/example files (default: today)
+new day=today:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    d=$(printf '%02d' $((10#{{day}})))
+    f={{src}}/Day$d.java
+    mkdir -p {{src}} {{inputs}}
+    touch {{inputs}}/day$d.txt {{inputs}}/day$d.example.txt
+    if [ -f "$f" ]; then echo "$f already exists"; exit 0; fi
+    cat > "$f" <<EOF
+    import java.io.*;
+    import java.nio.file.*;
+    import java.util.*;
+
+    public class Day$d {
+        public static void main(String[] args) throws IOException {
+            List<String> lines = args.length > 0
+                ? Files.readAllLines(Path.of(args[0]))
+                : new BufferedReader(new InputStreamReader(System.in)).lines().toList();
+            System.out.println("Part 1: " + part1(lines));
+            System.out.println("Part 2: " + part2(lines));
+        }
+
+        static long part1(List<String> lines) {
+            return 0;
+        }
+
+        static long part2(List<String> lines) {
+            return 0;
+        }
+    }
+    EOF
+    echo "created $f"
+
+# compile everything in src
+build:
+    mkdir -p {{dst}}
+    javac {{jflags}} -d {{dst}} $(find {{src}} -name '*.java')
+
+# run a day on its real input (default: today)
+run day=today: (_day day "")
+
+# run a day on its example input
+ex day=today: (_day day ".example")
+
+# download a day's input (needs AOC_SESSION cookie in .env)
+fetch day=today:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${AOC_SESSION:?set AOC_SESSION in .env}"
+    n=$((10#{{day}})); d=$(printf '%02d' $n)
+    mkdir -p {{inputs}}
+    curl -fsS -A "personal justfile (${AOC_CONTACT:-no contact set})" \
+        -b "session=$AOC_SESSION" \
+        "https://adventofcode.com/{{year}}/day/$n/input" -o {{inputs}}/day$d.txt
+    echo "saved {{inputs}}/day$d.txt"
+
+# new + fetch in one go
+start day=today: (new day) (fetch day)
+
+# re-run the example on every save (needs watchexec)
+watch day=today:
+    watchexec -c -e java -w {{src}} -- just ex {{day}}
+
+clean:
+    rm -rf {{dst}}
+
+# -- internals --------------------------------------------------------------
+
+_compile class:
+    mkdir -p {{dst}}
+    javac {{jflags}} -d {{dst}} -sourcepath {{src}} {{src}}/{{class}}.java
+
+_day day suffix:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    d=$(printf '%02d' $((10#{{day}})))
+    just _compile Day$d
+    java -cp {{dst}} Day$d {{inputs}}/day$d{{suffix}}.txt
